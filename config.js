@@ -1,5 +1,5 @@
-/* ローカル試験用（あとで本番値に差し替える） */
+/* 本番の連携先（supervisor.py が自動更新。手編集しない） */
 window.KUJI_CONFIG = {
-  base: "http://127.0.0.1:18765",
-  key: "testkey123"
+  "base": "https://feel-jail-accurately-coordinator.trycloudflare.com",
+  "key": "UJejQpqKBMAxc_iUqwKRv_TLDkLwW5a2"
 };
