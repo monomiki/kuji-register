@@ -1,5 +1,5 @@
 /* 久印良品 会計 Service Worker */
-var CACHE_NAME = 'kuji-register-v1';
+var CACHE_NAME = 'kuji-register-v2';
 var CORE = [
   './',
   './index.html',
