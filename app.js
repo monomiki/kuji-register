@@ -859,6 +859,7 @@
       return api('/api/state').then(function (data) {
         runtime.serverOk = true;
         mergeServerSales(data && data.sales ? data.sales : []);
+        if (data && data.sheetUrl) applySheetUrl(data.sheetUrl);
         saveState();
       }).catch(function () {
         failed = true;
@@ -906,12 +907,22 @@
     updateReceiptSyncNote();
   }
 
+  function applySheetUrl(url) {
+    if (!HAS_API || !url) return;
+    if (!/^https:\/\/docs\.google\.com\/spreadsheets\//.test(url)) return;
+    runtime.sheetUrl = url;
+    el.sheetLink.href = url;
+    el.sheetLink.textContent = 'Googleスプレッドシート';
+    el.sheetLink.hidden = false;
+  }
+
   function applyConfigLinks() {
     if (HAS_API) {
       el.sheetLink.hidden = false;
       el.xlsxLink.hidden = false;
       el.sheetLink.href = API_BASE + '/sheet?key=' + encodeURIComponent(API_KEY);
       el.xlsxLink.href = API_BASE + '/sheet.xlsx?key=' + encodeURIComponent(API_KEY);
+      if (runtime.sheetUrl) applySheetUrl(runtime.sheetUrl);
     } else {
       el.sheetLink.hidden = true;
       el.xlsxLink.hidden = true;

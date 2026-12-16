@@ -18,14 +18,23 @@ iPhone の Safari で開き、「共有」→「ホーム画面に追加」し�
 5. 右上の **取り消し** を押すと、これまでに確定した会計の一覧が出ます。右端の **✕** →「本当に消しますか？」で **はい** を押すと取り消せます。取り消した会計は「取り消し」シートに保存されます。
 6. 会計は自動でスプレッドシートへ送信されます。電波が無い場所では端末に保存され、オンラインに戻ると自動送信されます。
 
-## スプレッドシート（Excel ファイル）
+## Google スプレッドシート（自動連携）
 
-- 取り消し画面の **スプレッドシート** からライブ表示、**Excel** からダウンロードできます。
-- サーバー上のファイル: `C:\Users\Miki\Documents\MAID_BOX\.local\kuji-register-server\data\kuji_sales.xlsx`
-- シート:
-  - `会計` — 現在有効な会計（1行＝1会計、商品明細・点数・合計）
-  - `取り消し` — 取り消した会計の控え（取消日時・取消者つき）
-  - `集計` — 記入者別・商品別の集計
+会計の登録・取り消しは、自動的に次の Google スプレッドシートへ反映されます。
+
+https://docs.google.com/spreadsheets/d/19vofFy1rj_j-MD9O53HxQWxJEDeeymZ1P0IvmVFzbgA/edit
+
+- `会計` … 現在有効な会計（1行＝1会計、商品明細・点数・合計）
+- `取り消し` … 取り消した会計の控え（取消日時・取消者つき）
+- `集計` … 総会計・記入者別・商品別の集計
+
+取り消し画面の **「Googleスプレッドシート」** から実物を開けます。**「Excel」** はローカルのバックアップ（`data\kuji_sales.xlsx`）のダウンロードです。
+
+- 同期はこの PC のバックエンドが、Apps Script の Web アプリ（`script.google.com`）へ state を POST する方式です。Google 側の認証はアプリの利用者には不要です。
+- 同期設定: `C:\Users\Miki\Documents\MAID_BOX\.local\kuji-register-server\data\google_sync.json`
+- 同期先の Apps Script プロジェクト: `https://script.google.com/u/0/home/projects/19BGW4Zn-VSmHqzkm646loz6ZCUUmT6J8XQcx8q4lh_7vZo0cF8mkshRv/edit`（実行: mono91015@gmail.com / アクセス: 全員）
+- 会計直後は通常数秒で反映されます。Google 側が混雑・オフラインのときは自動で再送します（会計操作は Google の応答を待たずに完了します）。
+- ローカルの Excel ファイル: `C:\Users\Miki\Documents\MAID_BOX\.local\kuji-register-server\data\kuji_sales.xlsx`（バックアップ用途）
 
 ## 構成・運用
 
