@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#fffdf8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="久印会計">
+  <title>久印良品 会計</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="app">
+  <!-- メイン画面 -->
+  <section id="mainScreen" class="screen">
+    <header class="topbar">
+      <div class="topbar-row">
+        <button id="operatorChip" class="operator-chip" type="button" aria-label="記入者を変更する">
+          <span class="op-label">記入者</span>
+          <span id="operatorName" class="op-name">未選択</span>
+          <span class="op-caret" aria-hidden="true">▾</span>
+        </button>
+        <div class="sync-pill" id="syncPill" data-state="ok">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="syncText">接続中…</span>
+        </div>
+        <div class="top-actions">
+          <button id="cancelBtn" class="btn btn-outline" type="button" aria-label="取り消しモードを開く">取り消し</button>
+          <button id="checkoutBtn" class="btn btn-accent" type="button" disabled aria-label="会計画面を開く">
+            会計<span id="checkoutCount" class="btn-badge" hidden>0</span>
+          </button>
+        </div>
+      </div>
+      <div class="pager-nav">
+        <div class="page-tabs" role="tablist" aria-label="価格表のページ切替">
+          <button class="page-tab" type="button" role="tab" data-page="0" aria-selected="true">左ページ</button>
+          <button class="page-tab" type="button" role="tab" data-page="1" aria-selected="false">右ページ</button>
+        </div>
+        <span class="swipe-hint" aria-hidden="true">← スワイプ →</span>
+      </div>
+    </header>
+
+    <div class="pager" id="pager">
+      <div class="pager-track" id="pagerTrack">
+        <div class="page" id="page0" role="tabpanel" aria-label="価格表 左ページ"></div>
+        <div class="page" id="page1" role="tabpanel" aria-label="価格表 右ページ"></div>
+      </div>
+    </div>
+
+    <footer class="bottombar">
+      <div class="sum-wrap">
+        <span class="sum-label">選択中</span>
+        <span class="sum-value"><span id="sumCount">0点</span><span class="sum-sep">・</span><strong id="sumTotal">¥0</strong></span>
+      </div>
+      <button id="clearCartBtn" class="btn btn-ghost" type="button" disabled>クリア</button>
+    </footer>
+  </section>
+
+  <!-- 記入者選択 -->
+  <section id="operatorScreen" class="overlay-screen" hidden aria-label="記入者選択">
+    <div class="operator-card">
+      <button id="operatorBackBtn" class="icon-btn operator-back" type="button" hidden aria-label="変更をやめて戻る">✕</button>
+      <img src="./assets/logo.png" alt="KUJI 久印良品" class="logo">
+      <p class="event-line">2026.12.19 SAT ・ 新宿住友ビル三角広場 DAY1 F11</p>
+      <h1 id="operatorTitle">記入者を選択</h1>
+      <p class="op-desc">会計を担当する名前をタップしてください</p>
+      <div id="operatorGrid" class="operator-grid" role="group" aria-label="記入者"></div>
+      <p class="op-foot"><span id="opSync" class="op-sync">…</span><br>会計データはスプレッドシートに自動保存されます</p>
+    </div>
+  </section>
+
+  <!-- お会計シート -->
+  <section id="checkoutSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="checkoutTitle">
+    <header class="sheet-head">
+      <div>
+        <h2 id="checkoutTitle">お会計</h2>
+        <p id="checkoutSub" class="sheet-sub"></p>
+      </div>
+      <button id="checkoutClose" class="icon-btn" type="button" aria-label="閉じる">✕</button>
+    </header>
+
+    <div class="sheet-body" id="cartView">
+      <div id="cartItems" class="cart-items"></div>
+    </div>
+
+    <div class="sheet-body receipt-body" id="receiptView" hidden>
+      <div class="receipt-hero">
+        <div class="check-mark" aria-hidden="true">✓</div>
+        <h3>会計を確定しました</h3>
+        <p id="receiptMeta" class="receipt-meta"></p>
+      </div>
+      <div id="receiptItems" class="receipt-items"></div>
+      <div class="receipt-total">
+        <span>合計</span>
+        <strong id="receiptTotal">¥0</strong>
+      </div>
+      <section class="change-box" aria-labelledby="changeTitle">
+        <h3 id="changeTitle">考えられるお釣り</h3>
+        <p class="change-note">お預かり金額ごとの一例です</p>
+        <div id="changeList" class="change-list"></div>
+      </section>
+      <p id="receiptSyncNote" class="receipt-sync-note"></p>
+    </div>
+
+    <footer class="sheet-foot" id="cartFoot">
+      <div class="total-row">
+        <span>合計</span>
+        <strong id="cartTotal">¥0</strong>
+      </div>
+      <button id="confirmBtn" class="btn btn-accent btn-xl" type="button">確定</button>
+    </footer>
+
+    <footer class="sheet-foot" id="receiptFoot" hidden>
+      <button id="nextSaleBtn" class="btn btn-accent btn-xl" type="button">次の会計へ</button>
+    </footer>
+  </section>
+
+  <!-- 取り消しモード -->
+  <section id="cancelSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="cancelTitle">
+    <header class="sheet-head">
+      <div>
+        <h2 id="cancelTitle">取り消しモード</h2>
+        <p id="cancelSub" class="sheet-sub">確定した会計の一覧</p>
+      </div>
+      <button id="cancelClose" class="icon-btn" type="button" aria-label="閉じる">✕</button>
+    </header>
+    <div class="cancel-toolbar">
+      <button id="refreshBtn" class="btn btn-small btn-outline" type="button">更新</button>
+      <span id="cancelSyncText" class="small-note"></span>
+      <span class="toolbar-links">
+        <a id="sheetLink" class="link" target="_blank" rel="noopener">スプレッドシート</a>
+        <a id="xlsxLink" class="link" target="_blank" rel="noopener">Excel</a>
+      </span>
+    </div>
+    <div class="sheet-body" id="cancelList"></div>
+  </section>
+
+  <!-- 確認ダイアログ -->
+  <div id="confirmBackdrop" class="dialog-backdrop" hidden>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmDesc">
+      <h3 id="confirmTitle">本当に消しますか？</h3>
+      <p id="confirmDesc"></p>
+      <div class="dialog-actions">
+        <button id="confirmNo" class="btn btn-outline" type="button">いいえ</button>
+        <button id="confirmYes" class="btn btn-danger" type="button">はい</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</div>
+<script src="./config.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
