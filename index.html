@@ -31,8 +31,9 @@
         </div>
         <div class="top-actions">
           <button id="cancelBtn" class="btn btn-outline" type="button" aria-label="取り消しモードを開く">取り消し</button>
+          <button id="soldoutBtn" class="btn btn-outline btn-soldout" type="button" aria-label="売り切れ選択モードを切り替える">売り切れ</button>
           <button id="checkoutBtn" class="btn btn-accent" type="button" disabled aria-label="会計画面を開く">
-            会計<span id="checkoutCount" class="btn-badge" hidden>0</span>
+            <span id="checkoutLabel">会計</span><span id="checkoutCount" class="btn-badge" hidden>0</span>
           </button>
         </div>
       </div>
@@ -42,6 +43,14 @@
           <button class="page-tab" type="button" role="tab" data-page="1" aria-selected="false">右ページ</button>
         </div>
         <span class="swipe-hint" aria-hidden="true">← スワイプ →</span>
+      </div>
+      <div id="prefillBanner" class="mode-banner mode-banner-prefill" hidden>
+        <span>購入者先行記入モード：お客様が購入内容を記入します</span>
+        <button id="prefillExitBtn" class="mode-banner-btn" type="button">終了</button>
+      </div>
+      <div id="soldoutBanner" class="mode-banner mode-banner-soldout" hidden>
+        <span>売り切れ選択モード：商品をタップして売り切れを切替</span>
+        <button id="soldoutDoneBtn" class="mode-banner-btn" type="button">完了</button>
       </div>
     </header>
 
@@ -70,6 +79,16 @@
       <h1 id="operatorTitle">記入者を選択</h1>
       <p class="op-desc">会計を担当する名前をタップしてください</p>
       <div id="operatorGrid" class="operator-grid" role="group" aria-label="記入者"></div>
+      <div class="op-modes">
+        <button id="prefillBtn" class="op-mode-btn op-mode-prefill" type="button">
+          <span class="om-title">購入者先行記入モード</span>
+          <span class="om-sub">お客様に商品を先に記入してもらう</span>
+        </button>
+        <button id="previewPreBtn" class="op-mode-btn op-mode-list" type="button">
+          <span class="om-title">購入者一覧を見る</span>
+          <span class="om-sub">袋詰め用：番号順に確認・前へ／次へ</span>
+        </button>
+      </div>
       <p class="op-foot"><span id="opSync" class="op-sync">…</span><br>会計データはスプレッドシートに自動保存されます</p>
     </div>
   </section>
@@ -107,6 +126,20 @@
       <p id="receiptSyncNote" class="receipt-sync-note"></p>
     </div>
 
+    <div class="sheet-body receipt-body preorder-receipt" id="preorderReceiptView" hidden>
+      <div class="receipt-hero">
+        <p class="pre-number-kicker">受付番号</p>
+        <div id="preNumberBig" class="pre-number-big">1番</div>
+        <p id="preorderReceiptMeta" class="receipt-meta"></p>
+      </div>
+      <div id="preorderReceiptItems" class="receipt-items"></div>
+      <div class="receipt-total">
+        <span>合計（目安）</span>
+        <strong id="preorderReceiptTotal">¥0</strong>
+      </div>
+      <p id="preorderReceiptNote" class="preorder-receipt-note">この番号をスタッフにお見せください。<br>袋詰めの準備ができましたら番号でお呼びします。</p>
+    </div>
+
     <footer class="sheet-foot" id="cartFoot">
       <div class="total-row">
         <span>合計</span>
@@ -118,6 +151,62 @@
     <footer class="sheet-foot" id="receiptFoot" hidden>
       <button id="nextSaleBtn" class="btn btn-accent btn-xl" type="button">次の会計へ</button>
     </footer>
+  </section>
+
+  <!-- Tシャツ サイズ選択 -->
+  <section id="sizeSheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sizeTitle">
+    <header class="sheet-head">
+      <div>
+        <h2 id="sizeTitle">サイズ選択</h2>
+        <p id="sizeSub" class="sheet-sub"></p>
+      </div>
+      <button id="sizeClose" class="icon-btn" type="button" aria-label="閉じる">✕</button>
+    </header>
+    <div class="sheet-body">
+      <p class="size-hint">サイズを選んで個数を指定してください（複数サイズ可）</p>
+      <div id="sizeRows" class="size-rows"></div>
+    </div>
+    <footer class="sheet-foot">
+      <div class="total-row">
+        <span>この商品</span>
+        <strong id="sizeTotal">0点 ・ ¥0</strong>
+      </div>
+      <button id="sizeDone" class="btn btn-accent btn-xl" type="button">完了</button>
+    </footer>
+  </section>
+
+  <!-- 購入者先行記入 一覧（袋詰め用） -->
+  <section id="preorderView" class="overlay-screen preorder-view" hidden aria-label="購入者先行記入一覧">
+    <div class="preorder-card">
+      <header class="preorder-head">
+        <div>
+          <p class="preorder-kicker">袋詰め用 ・ 購入者先行記入</p>
+          <h2 id="preorderCount" class="preorder-count">0件</h2>
+        </div>
+        <div class="preorder-tools">
+          <button id="preorderRefreshBtn" class="btn btn-small btn-outline" type="button">更新</button>
+          <button id="preorderCloseBtn" class="icon-btn" type="button" aria-label="閉じる">✕</button>
+        </div>
+      </header>
+      <div id="preorderEmpty" class="empty-state" hidden>先行記入はまだありません</div>
+      <div id="preorderBody" hidden>
+        <div class="preorder-number-row">
+          <span class="pre-number-label">受付番号</span>
+          <strong id="preorderNumber" class="preorder-number">1番</strong>
+          <span id="preorderPos" class="preorder-pos">1 / 1</span>
+        </div>
+        <p id="preorderTime" class="preorder-time"></p>
+        <div id="preorderItems" class="preorder-items"></div>
+        <div class="preorder-total">
+          <span>合計</span>
+          <strong id="preorderTotal">¥0</strong>
+        </div>
+      </div>
+      <footer class="preorder-nav">
+        <button id="preorderPrevBtn" class="btn btn-outline preorder-nav-btn" type="button">← 前へ</button>
+        <button id="preorderNextBtn" class="btn btn-accent preorder-nav-btn" type="button">次へ →</button>
+      </footer>
+    </div>
   </section>
 
   <!-- 取り消しモード -->

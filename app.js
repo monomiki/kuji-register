@@ -6,9 +6,9 @@
 
   var PRODUCTS = [
     // 左ページ（1枚目）
-    { id: 'tee-lapwing', page: 0, name: 'Lapwing tee', note: 'white', variant: 'white', price: 3500, img: 'tee-lapwing.png' },
-    { id: 'tee-grus', page: 0, name: 'Grus tee', note: 'black', variant: 'black', price: 3500, img: 'tee-grus.png' },
-    { id: 'tee-cygnet', page: 0, name: 'Cygnet tee', note: 'white', variant: 'white', price: 3500, img: 'tee-cygnet.png' },
+    { id: 'tee-lapwing', page: 0, name: 'Lapwing tee', note: 'white', variant: 'white', price: 3500, img: 'tee-lapwing.png', sizes: ['M', 'L', 'XL'] },
+    { id: 'tee-grus', page: 0, name: 'Grus tee', note: 'black', variant: 'black', price: 3500, img: 'tee-grus.png', sizes: ['M', 'L', 'XL'] },
+    { id: 'tee-cygnet', page: 0, name: 'Cygnet tee', note: 'white', variant: 'white', price: 3500, img: 'tee-cygnet.png', sizes: ['M', 'L', 'XL'] },
     { id: 'tote-bag', page: 0, name: 'Tote Bag', note: '', variant: '', price: 2000, img: 'tote-bag.png' },
     { id: 'folder', page: 0, name: 'Folder', note: '', variant: '', price: 500, img: 'folder.png' },
     { id: 'note', page: 0, name: 'Note', note: '', variant: '', price: 500, img: 'note.png' },
@@ -48,6 +48,9 @@
 
   var runtime = {
     operator: null,
+    mode: null,
+    soldoutMode: false,
+    sizePid: null,
     page: 0,
     syncing: false,
     syncAgain: false,
@@ -55,6 +58,11 @@
     checkoutOpen: false,
     cancelOpen: false,
     receiptSale: null,
+    preorderReceipt: null,
+    pendingPreorder: null,
+    preorderSubmitting: false,
+    preorderViewOpen: false,
+    preorderIndex: 0,
     confirmLock: false,
     suppressClickUntil: 0,
     confirmAction: null,
@@ -69,8 +77,11 @@
       cart: {},
       page: 0,
       sales: [],
+      preorders: [],
+      soldOut: [],
       outboxCreates: [],
       outboxCancels: [],
+      outboxSoldOut: [],
       lastOperator: null
     };
   }
@@ -85,12 +96,16 @@
       base.page = d.page === 1 ? 1 : 0;
       base.lastOperator = OPERATORS.indexOf(d.lastOperator) >= 0 ? d.lastOperator : null;
       base.sales = Array.isArray(d.sales) ? d.sales.filter(isSaleLike) : [];
+      base.preorders = Array.isArray(d.preorders) ? d.preorders.filter(isPreorderLike) : [];
+      base.soldOut = Array.isArray(d.soldOut) ? d.soldOut.filter(isSoldOutLike) : [];
       base.outboxCreates = Array.isArray(d.outboxCreates) ? d.outboxCreates.filter(isSaleLike) : [];
       base.outboxCancels = Array.isArray(d.outboxCancels) ? d.outboxCancels.filter(function (c) { return c && typeof c.id === 'string'; }) : [];
+      base.outboxSoldOut = Array.isArray(d.outboxSoldOut) ? d.outboxSoldOut.filter(function (t) { return t && typeof t.pid === 'string' && typeof t.soldOut === 'boolean'; }) : [];
       if (d.cart && typeof d.cart === 'object') {
-        Object.keys(d.cart).forEach(function (pid) {
-          var q = parseInt(d.cart[pid], 10);
-          if (PRODUCT_MAP[pid] && q > 0) base.cart[pid] = Math.min(q, 999);
+        Object.keys(d.cart).forEach(function (key) {
+          var q = parseInt(d.cart[key], 10);
+          var info = parseCartKey(key);
+          if (info && q > 0) base.cart[key] = Math.min(q, 999);
         });
       }
     } catch (e) { /* 壊れた保存値は無視して空から始める */ }
@@ -99,6 +114,12 @@
 
   function isSaleLike(s) {
     return !!(s && typeof s === 'object' && typeof s.id === 'string' && Array.isArray(s.items) && typeof s.total === 'number' && typeof s.ts === 'string');
+  }
+  function isPreorderLike(s) {
+    return !!(s && typeof s === 'object' && typeof s.id === 'string' && Array.isArray(s.items) && typeof s.total === 'number' && typeof s.ts === 'string' && typeof s.number === 'number' && s.number > 0);
+  }
+  function isSoldOutLike(s) {
+    return !!(s && typeof s === 'object' && typeof s.pid === 'string' && s.pid);
   }
 
   var state = loadState();
@@ -143,12 +164,17 @@
 
   // ---------- DOM build ----------
   function cacheElements() {
-    ['mainScreen', 'operatorChip', 'operatorName', 'syncPill', 'syncText', 'cancelBtn', 'checkoutBtn', 'checkoutCount',
+    ['mainScreen', 'operatorChip', 'operatorName', 'syncPill', 'syncText', 'cancelBtn', 'soldoutBtn', 'checkoutBtn', 'checkoutLabel', 'checkoutCount',
+      'prefillBanner', 'prefillExitBtn', 'soldoutBanner', 'soldoutDoneBtn',
       'pager', 'pagerTrack', 'page0', 'page1', 'sumCount', 'sumTotal', 'clearCartBtn',
-      'operatorScreen', 'operatorBackBtn', 'operatorTitle', 'operatorGrid', 'opSync',
+      'operatorScreen', 'operatorBackBtn', 'operatorTitle', 'operatorGrid', 'opSync', 'prefillBtn', 'previewPreBtn',
       'checkoutSheet', 'checkoutTitle', 'checkoutSub', 'checkoutClose', 'cartView', 'cartItems', 'receiptView',
       'receiptMeta', 'receiptItems', 'receiptTotal', 'changeList', 'receiptSyncNote', 'cartFoot', 'cartTotal',
+      'preorderReceiptView', 'preNumberBig', 'preorderReceiptMeta', 'preorderReceiptItems', 'preorderReceiptTotal', 'preorderReceiptNote',
       'confirmBtn', 'receiptFoot', 'nextSaleBtn',
+      'sizeSheet', 'sizeTitle', 'sizeSub', 'sizeClose', 'sizeRows', 'sizeTotal', 'sizeDone',
+      'preorderView', 'preorderCount', 'preorderRefreshBtn', 'preorderCloseBtn', 'preorderEmpty', 'preorderBody',
+      'preorderNumber', 'preorderPos', 'preorderTime', 'preorderItems', 'preorderTotal', 'preorderPrevBtn', 'preorderNextBtn',
       'cancelSheet', 'cancelSub', 'cancelClose', 'refreshBtn', 'cancelSyncText', 'sheetLink', 'xlsxLink', 'cancelList',
       'confirmBackdrop', 'confirmTitle', 'confirmDesc', 'confirmNo', 'confirmYes', 'toast'
     ].forEach(function (id) { el[id] = $(id); });
@@ -157,11 +183,11 @@
   function buildPages() {
     PRODUCTS.forEach(function (p) {
       var tile = document.createElement('div');
-      tile.className = 'tile' + (p.span3 ? ' span-3' : '') + (p.wide ? ' wide' : '');
+      tile.className = 'tile' + (p.span3 ? ' span-3' : '') + (p.wide ? ' wide' : '') + (p.sizes ? ' tee' : '');
       tile.dataset.pid = p.id;
       tile.tabIndex = 0;
       tile.setAttribute('role', 'button');
-      tile.setAttribute('aria-label', p.name + (p.variant ? ' ' + p.variant : '') + ' ' + p.price + '円。タップして選択');
+      tile.setAttribute('aria-label', p.name + (p.variant ? ' ' + p.variant : '') + ' ' + p.price + '円。' + (p.sizes ? 'タップしてサイズと数量を選択' : 'タップして選択'));
 
       var imgWrap = document.createElement('span');
       imgWrap.className = 'tile-img';
@@ -187,6 +213,10 @@
       info.appendChild(name);
       info.appendChild(note);
       info.appendChild(price);
+      var sizeSummary = document.createElement('span');
+      sizeSummary.className = 'tile-size-summary';
+      sizeSummary.hidden = true;
+      info.appendChild(sizeSummary);
 
       var stepper = document.createElement('span');
       stepper.className = 'stepper';
@@ -213,19 +243,50 @@
       tile.appendChild(imgWrap);
       tile.appendChild(info);
       tile.appendChild(stepper);
+      var soldTag = document.createElement('span');
+      soldTag.className = 'soldout-tag';
+      soldTag.textContent = '売り切れ';
+      soldTag.hidden = true;
+      tile.appendChild(soldTag);
 
       (p.page === 0 ? el.page0 : el.page1).appendChild(tile);
     });
   }
 
   // ---------- selection & cart ----------
+  function parseCartKey(key) {
+    var parts = String(key || '').split('|');
+    var pid = parts[0];
+    var p = PRODUCT_MAP[pid];
+    if (!p) return null;
+    if (p.sizes) {
+      if (parts.length !== 2 || p.sizes.indexOf(parts[1]) < 0) return null;
+      return { pid: pid, p: p, size: parts[1], variant: p.variant ? p.variant + ' / ' + parts[1] : parts[1], key: key };
+    }
+    if (parts.length !== 1) return null;
+    return { pid: pid, p: p, size: '', variant: p.variant || '', key: key };
+  }
+  function lineKey(pid, size) {
+    var p = PRODUCT_MAP[pid];
+    return p && p.sizes ? pid + '|' + size : pid;
+  }
   function cartEntries() {
     var entries = [];
-    Object.keys(state.cart).forEach(function (pid) {
-      var q = state.cart[pid];
-      if (PRODUCT_MAP[pid] && q > 0) entries.push({ p: PRODUCT_MAP[pid], qty: q });
+    Object.keys(state.cart).forEach(function (key) {
+      var q = parseInt(state.cart[key], 10);
+      if (!(q > 0)) return;
+      var info = parseCartKey(key);
+      if (!info) return;
+      info.qty = Math.min(q, 999);
+      entries.push(info);
     });
-    entries.sort(function (a, b) { return PRODUCT_ORDER[a.p.id] - PRODUCT_ORDER[b.p.id]; });
+    entries.sort(function (a, b) {
+      var d = PRODUCT_ORDER[a.p.id] - PRODUCT_ORDER[b.p.id];
+      if (d) return d;
+      var sa = a.size ? a.p.sizes.indexOf(a.size) : 0;
+      var sb = b.size ? b.p.sizes.indexOf(b.size) : 0;
+      return sa - sb;
+    });
     return entries;
   }
   function cartSummary() {
@@ -239,34 +300,71 @@
     state.sales.forEach(function (s) { total += Number(s.total) || 0; });
     return total;
   }
+  function isSoldOut(pid) {
+    return state.soldOut.some(function (x) { return x && x.pid === pid; });
+  }
+  function productQty(pid) {
+    var p = PRODUCT_MAP[pid];
+    if (!p) return 0;
+    if (p.sizes) {
+      return p.sizes.reduce(function (n, s) { return n + (state.cart[pid + '|' + s] || 0); }, 0);
+    }
+    return state.cart[pid] || 0;
+  }
 
-  function updateTile(tile, qty) {
+  function updateTile(tile) {
+    var pid = tile.dataset.pid;
+    var p = PRODUCT_MAP[pid];
+    if (!p) return;
+    var qty = productQty(pid);
     var selected = qty > 0;
     tile.classList.toggle('selected', selected);
     tile.setAttribute('aria-pressed', selected ? 'true' : 'false');
+
     var stepper = tile.querySelector('.stepper');
-    if (stepper) {
-      stepper.hidden = !selected;
-      var q = stepper.querySelector('.step-qty');
-      if (q) q.textContent = String(qty);
+    var summary = tile.querySelector('.tile-size-summary');
+    if (p.sizes) {
+      if (stepper) stepper.hidden = true;
+      if (summary) {
+        var parts = [];
+        p.sizes.forEach(function (s) {
+          var q = state.cart[pid + '|' + s] || 0;
+          if (q > 0) parts.push(s + '×' + q);
+        });
+        summary.textContent = parts.join(' ');
+        summary.hidden = parts.length === 0;
+      }
+    } else {
+      if (stepper) {
+        stepper.hidden = !selected;
+        var qEl = stepper.querySelector('.step-qty');
+        if (qEl) qEl.textContent = String(qty);
+      }
+      if (summary) summary.hidden = true;
     }
+
+    var so = isSoldOut(pid);
+    tile.classList.toggle('soldout', so);
+    var tag = tile.querySelector('.soldout-tag');
+    if (tag) tag.hidden = !so;
+    tile.removeAttribute('aria-disabled');
   }
 
   function renderSelectionUI() {
-    document.querySelectorAll('.tile').forEach(function (tile) {
-      updateTile(tile, state.cart[tile.dataset.pid] || 0);
-    });
+    document.querySelectorAll('.tile').forEach(updateTile);
     var sum = cartSummary();
     el.sumCount.textContent = sum.count + '点';
     el.sumTotal.textContent = fmtYen(sum.total);
     el.clearCartBtn.disabled = sum.count === 0;
-    el.checkoutBtn.disabled = sum.count === 0;
+    el.checkoutBtn.disabled = sum.count === 0 || runtime.soldoutMode;
     if (sum.count > 0) {
       el.checkoutCount.hidden = false;
       el.checkoutCount.textContent = String(sum.count);
     } else {
       el.checkoutCount.hidden = true;
     }
+    if (runtime.sizePid) updateSizeSheetQty();
+    if (runtime.preorderViewOpen) renderPreorderView();
   }
 
   function pulseTile(pid) {
@@ -282,9 +380,19 @@
   function selectTile(pid) {
     var p = PRODUCT_MAP[pid];
     if (!p) return;
+    if (runtime.soldoutMode) return;
+    if (isSoldOut(pid)) {
+      toast('「' + p.name + '」は売り切れです');
+      return;
+    }
+    if (p.sizes) {
+      openSizeSheet(pid);
+      return;
+    }
     var cur = state.cart[pid] || 0;
     if (cur === 0) {
       state.cart[pid] = 1;
+      runtime.pendingPreorder = null;
       saveState();
       renderSelectionUI();
       var tileNow = document.querySelector('.tile[data-pid="' + pid + '"]');
@@ -298,21 +406,142 @@
     }
   }
 
-  function changeQty(pid, delta) {
-    if (!PRODUCT_MAP[pid]) return;
-    var next = (state.cart[pid] || 0) + delta;
-    if (next <= 0) delete state.cart[pid];
-    else state.cart[pid] = Math.min(next, 999);
+  function changeLineQty(key, delta) {
+    var info = parseCartKey(key);
+    if (!info) return;
+    if (isSoldOut(info.pid)) {
+      toast('「' + info.p.name + '」は売り切れです');
+      return;
+    }
+    var next = (state.cart[key] || 0) + delta;
+    if (next <= 0) delete state.cart[key];
+    else state.cart[key] = Math.min(next, 999);
+    runtime.pendingPreorder = null;
     saveState();
     renderSelectionUI();
     if (runtime.checkoutOpen && !el.cartView.hidden) renderCartView();
   }
 
+  function changeQty(pid, delta) {
+    var p = PRODUCT_MAP[pid];
+    if (!p) return;
+    if (p.sizes) return;
+    changeLineQty(pid, delta);
+  }
+
   function clearCart() {
     if (cartSummary().count === 0) return;
     state.cart = {};
+    runtime.pendingPreorder = null;
     saveState();
     renderSelectionUI();
+  }
+
+  // ---------- T-shirt size sheet ----------
+  function openSizeSheet(pid) {
+    var p = PRODUCT_MAP[pid];
+    if (!p || !p.sizes) return;
+    if (isSoldOut(pid)) {
+      toast('「' + p.name + '」は売り切れです');
+      return;
+    }
+    runtime.sizePid = pid;
+    el.sizeTitle.textContent = p.name;
+    el.sizeSub.textContent = (p.variant ? p.variant + ' ・ ' : '') + fmtYen(p.price);
+    el.sizeRows.replaceChildren();
+    p.sizes.forEach(function (size) {
+      var row = document.createElement('div');
+      row.className = 'size-row';
+      row.dataset.size = size;
+
+      var label = document.createElement('span');
+      label.className = 'size-label';
+      label.textContent = size;
+
+      var qc = document.createElement('div');
+      qc.className = 'qty-control';
+      var dec = document.createElement('button');
+      dec.type = 'button';
+      dec.className = 'qty-btn size-step';
+      dec.dataset.act = 'dec';
+      dec.dataset.size = size;
+      dec.setAttribute('aria-label', size + ' を1つ減らす');
+      dec.textContent = '−';
+      var val = document.createElement('span');
+      val.className = 'qty-val';
+      val.dataset.sizeVal = size;
+      val.textContent = '0';
+      var inc = document.createElement('button');
+      inc.type = 'button';
+      inc.className = 'qty-btn size-step';
+      inc.dataset.act = 'inc';
+      inc.dataset.size = size;
+      inc.setAttribute('aria-label', size + ' を1つ増やす');
+      inc.textContent = '＋';
+      qc.appendChild(dec);
+      qc.appendChild(val);
+      qc.appendChild(inc);
+
+      row.appendChild(label);
+      row.appendChild(qc);
+      el.sizeRows.appendChild(row);
+    });
+    el.sizeSheet.hidden = false;
+    updateSizeSheetQty();
+  }
+
+  function updateSizeSheetQty() {
+    var p = PRODUCT_MAP[runtime.sizePid];
+    if (!p || !p.sizes) return;
+    var cnt = 0;
+    p.sizes.forEach(function (size) {
+      var q = state.cart[lineKey(p.id, size)] || 0;
+      cnt += q;
+      var row = el.sizeRows.querySelector('.size-row[data-size="' + size + '"]');
+      if (!row) return;
+      row.classList.toggle('has-qty', q > 0);
+      var val = row.querySelector('.qty-val');
+      if (val) val.textContent = String(q);
+      var dec = row.querySelector('[data-act="dec"]');
+      if (dec) dec.disabled = q <= 0;
+    });
+    el.sizeTotal.textContent = cnt + '点 ・ ' + fmtYen(cnt * p.price);
+  }
+
+  function closeSizeSheet() {
+    runtime.sizePid = null;
+    el.sizeSheet.hidden = true;
+  }
+
+  // ---------- sold-out mode ----------
+  function setSoldOut(pid, next) {
+    var p = PRODUCT_MAP[pid];
+    if (!p) return;
+    state.soldOut = state.soldOut.filter(function (x) { return x && x.pid !== pid; });
+    if (next) state.soldOut.push({ pid: pid, name: p.name, markedAt: new Date().toISOString() });
+    state.outboxSoldOut.push({ pid: pid, name: p.name, soldOut: next });
+    if (runtime.sizePid === pid && next) closeSizeSheet();
+    saveState();
+    renderSelectionUI();
+    updateSyncUI();
+    syncAll();
+  }
+
+  function toggleSoldOut(pid) {
+    if (!runtime.soldoutMode) return;
+    var p = PRODUCT_MAP[pid];
+    if (!p) return;
+    var next = !isSoldOut(pid);
+    setSoldOut(pid, next);
+    toast(next ? '「' + p.name + '」を売り切れにしました' : '「' + p.name + '」の売り切れを解除しました');
+  }
+
+  function toggleSoldoutMode() {
+    if (runtime.mode === 'prefill') return;
+    runtime.soldoutMode = !runtime.soldoutMode;
+    if (runtime.soldoutMode && runtime.sizePid) closeSizeSheet();
+    updateModeUI();
+    toast(runtime.soldoutMode ? '売り切れ選択モード：商品をタップして切替' : '売り切れ選択モードを終了しました');
   }
 
   // ---------- pager ----------
@@ -375,24 +604,38 @@
 
   // ---------- checkout ----------
   function openCheckout() {
+    if (runtime.soldoutMode) return;
     var sum = cartSummary();
     if (sum.count === 0) return;
     runtime.checkoutOpen = true;
     el.checkoutSheet.hidden = false;
-    el.checkoutTitle.textContent = 'お会計';
-    el.checkoutSub.textContent = '記入者: ' + (runtime.operator || '未選択');
     el.cartView.hidden = false;
     el.receiptView.hidden = true;
+    el.preorderReceiptView.hidden = true;
     el.cartFoot.hidden = false;
     el.receiptFoot.hidden = true;
+    el.nextSaleBtn.textContent = '次の会計へ';
+    if (runtime.mode === 'prefill') {
+      el.checkoutTitle.textContent = '購入内容の確認';
+      el.checkoutSub.textContent = '購入者先行記入 ・ この内容で受付番号を発行します';
+      el.confirmBtn.textContent = 'この内容で確定する';
+    } else {
+      el.checkoutTitle.textContent = 'お会計';
+      el.checkoutSub.textContent = '記入者: ' + (runtime.operator || '未選択');
+      el.confirmBtn.textContent = '確定';
+    }
     renderCartView();
   }
 
   function closeCheckout() {
     runtime.checkoutOpen = false;
     runtime.receiptSale = null;
+    runtime.preorderReceipt = null;
     runtime.confirmLock = false;
+    runtime.preorderSubmitting = false;
     el.checkoutSheet.hidden = true;
+    el.confirmBtn.disabled = false;
+    el.confirmBtn.textContent = '確定';
   }
 
   function renderCartView() {
@@ -409,6 +652,7 @@
         var row = document.createElement('div');
         row.className = 'cart-row';
         row.dataset.pid = p.id;
+        row.dataset.key = entry.key;
 
         var thumb = document.createElement('div');
         thumb.className = 'cart-thumb';
@@ -425,7 +669,7 @@
         info.appendChild(name);
         var variant = document.createElement('div');
         variant.className = 'cart-variant';
-        variant.textContent = p.variant || p.note || '';
+        variant.textContent = entry.variant || p.note || '';
         if (variant.textContent) info.appendChild(variant);
         var unit = document.createElement('div');
         unit.className = 'cart-unit';
@@ -438,12 +682,12 @@
         qc.className = 'qty-control';
         var dec = document.createElement('button');
         dec.type = 'button'; dec.className = 'qty-btn'; dec.dataset.act = 'dec';
-        dec.setAttribute('aria-label', p.name + ' を1つ減らす'); dec.textContent = '−';
+        dec.setAttribute('aria-label', p.name + (entry.size ? ' ' + entry.size : '') + ' を1つ減らす'); dec.textContent = '−';
         var val = document.createElement('span');
         val.className = 'qty-val'; val.textContent = String(entry.qty);
         var inc = document.createElement('button');
         inc.type = 'button'; inc.className = 'qty-btn'; inc.dataset.act = 'inc';
-        inc.setAttribute('aria-label', p.name + ' を1つ増やす'); inc.textContent = '＋';
+        inc.setAttribute('aria-label', p.name + (entry.size ? ' ' + entry.size : '') + ' を1つ増やす'); inc.textContent = '＋';
         qc.appendChild(dec); qc.appendChild(val); qc.appendChild(inc);
         var sub = document.createElement('div');
         sub.className = 'cart-subtotal';
@@ -486,13 +730,14 @@
       ts: new Date().toISOString(),
       operator: runtime.operator || 'unknown',
       items: sum.entries.map(function (e) {
-        return { pid: e.p.id, name: e.p.name, variant: e.p.variant || '', price: e.p.price, qty: e.qty };
+        return { pid: e.p.id, name: e.p.name, variant: e.variant, price: e.p.price, qty: e.qty };
       }),
       total: sum.total,
       count: sum.count
     };
 
     state.cart = {};
+    runtime.pendingPreorder = null;
     state.sales = [sale].concat(state.sales.filter(function (s) { return s.id !== sale.id; }));
     state.outboxCreates.push(sale);
     saveState();
@@ -500,6 +745,105 @@
     runtime.confirmLock = false;
     showReceipt(sale);
     syncAll();
+  }
+
+  // ---------- preorder (purchaser pre-fill) ----------
+  function newPreorderId() {
+    var d = new Date();
+    var stamp = '' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds());
+    var rnd = Math.random().toString(36).slice(2, 6).toUpperCase();
+    var id = 'P-' + stamp + '-' + rnd;
+    while (state.preorders.some(function (o) { return o.id === id; })) {
+      rnd = Math.random().toString(36).slice(2, 6).toUpperCase();
+      id = 'P-' + stamp + '-' + rnd;
+    }
+    return id;
+  }
+
+  function confirmPreorder() {
+    if (runtime.preorderSubmitting || runtime.confirmLock) return;
+    var sum = cartSummary();
+    if (sum.count === 0) return;
+    if (!HAS_API) {
+      toast('通信できないため受付できません。スタッフを呼んでください');
+      return;
+    }
+    runtime.preorderSubmitting = true;
+    runtime.confirmLock = true;
+    el.confirmBtn.disabled = true;
+    el.confirmBtn.textContent = '送信中…';
+    if (!runtime.pendingPreorder) {
+      runtime.pendingPreorder = { id: newPreorderId(), ts: new Date().toISOString() };
+    }
+    var pending = runtime.pendingPreorder;
+    var payload = {
+      id: pending.id,
+      ts: pending.ts,
+      items: sum.entries.map(function (e) {
+        return { pid: e.p.id, name: e.p.name, variant: e.variant, price: e.p.price, qty: e.qty };
+      }),
+      total: sum.total,
+      count: sum.count
+    };
+    api('/api/preorder', { method: 'POST', body: payload }).then(function (res) {
+      var order = res && res.order ? res.order : null;
+      if (!order || !order.number) throw new Error('bad preorder response');
+      runtime.preorderSubmitting = false;
+      runtime.confirmLock = false;
+      runtime.pendingPreorder = null;
+      state.cart = {};
+      state.preorders = state.preorders.filter(function (o) { return o.id !== order.id; });
+      state.preorders.push(order);
+      state.preorders.sort(function (a, b) { return Number(a.number) - Number(b.number); });
+      saveState();
+      renderSelectionUI();
+      showPreorderReceipt(order);
+      updateSyncUI();
+      syncAll();
+    }).catch(function () {
+      runtime.preorderSubmitting = false;
+      runtime.confirmLock = false;
+      el.confirmBtn.disabled = cartSummary().entries.length === 0;
+      el.confirmBtn.textContent = 'この内容で確定する';
+      toast('通信できませんでした。電波を確認してもう一度お試しください');
+    });
+  }
+
+  function showPreorderReceipt(order) {
+    runtime.preorderReceipt = order;
+    el.cartView.hidden = true;
+    el.receiptView.hidden = true;
+    el.preorderReceiptView.hidden = false;
+    el.cartFoot.hidden = true;
+    el.receiptFoot.hidden = false;
+    el.checkoutTitle.textContent = '受付完了';
+    el.checkoutSub.textContent = '購入者先行記入';
+    el.preNumberBig.textContent = order.number + '番';
+    el.preorderReceiptMeta.textContent = fmtDateTime(order.ts) + ' ・ ' + order.count + '点 ・ ' + order.id;
+    el.preorderReceiptItems.replaceChildren();
+    (order.items || []).forEach(function (it) {
+      var row = document.createElement('div');
+      row.className = 'receipt-item';
+      var nm = document.createElement('span');
+      nm.className = 'ri-name';
+      nm.textContent = it.name;
+      if (it.variant) {
+        var v = document.createElement('span');
+        v.className = 'ri-variant';
+        v.textContent = it.variant;
+        nm.appendChild(v);
+      }
+      var q = document.createElement('span');
+      q.className = 'ri-qty';
+      q.textContent = '×' + it.qty + '（' + fmtYen(it.price) + '）';
+      var s = document.createElement('span');
+      s.className = 'ri-sub';
+      s.textContent = fmtYen(it.price * it.qty);
+      row.appendChild(nm); row.appendChild(q); row.appendChild(s);
+      el.preorderReceiptItems.appendChild(row);
+    });
+    el.preorderReceiptTotal.textContent = fmtYen(order.total);
+    el.nextSaleBtn.textContent = '最初に戻る';
   }
 
   function showReceipt(sale) {
@@ -687,6 +1031,110 @@
     syncAll();
   }
 
+  // ---------- preorder list (packing staff view) ----------
+  function mergeServerPreorders(list) {
+    state.preorders = (list || []).filter(isPreorderLike).sort(function (a, b) { return Number(a.number) - Number(b.number); });
+  }
+
+  function mergeServerSoldOut(serverList) {
+    var map = {};
+    (serverList || []).forEach(function (x) {
+      if (isSoldOutLike(x)) map[x.pid] = { pid: x.pid, name: x.name || '', markedAt: x.markedAt || '' };
+    });
+    state.outboxSoldOut.forEach(function (t) {
+      if (t.soldOut) {
+        if (!map[t.pid]) map[t.pid] = { pid: t.pid, name: t.name || '', markedAt: t.markedAt || new Date().toISOString() };
+      } else {
+        delete map[t.pid];
+      }
+    });
+    state.soldOut = Object.keys(map).map(function (k) { return map[k]; });
+  }
+
+  function renderPreorderView() {
+    var list = state.preorders.slice().sort(function (a, b) { return Number(a.number) - Number(b.number); });
+    el.preorderCount.textContent = list.length + '件';
+    if (list.length === 0) {
+      el.preorderEmpty.hidden = false;
+      el.preorderBody.hidden = true;
+      el.preorderPrevBtn.disabled = true;
+      el.preorderNextBtn.disabled = true;
+      return;
+    }
+    el.preorderEmpty.hidden = true;
+    el.preorderBody.hidden = false;
+    if (runtime.preorderIndex < 0) runtime.preorderIndex = 0;
+    if (runtime.preorderIndex > list.length - 1) runtime.preorderIndex = list.length - 1;
+    var order = list[runtime.preorderIndex];
+    el.preorderNumber.textContent = order.number + '番';
+    el.preorderPos.textContent = (runtime.preorderIndex + 1) + ' / ' + list.length;
+    el.preorderTime.textContent = fmtShort(order.ts) + ' ・ ' + order.id;
+    el.preorderItems.replaceChildren();
+    (order.items || []).forEach(function (it) {
+      var row = document.createElement('div');
+      row.className = 'preorder-item';
+      var main = document.createElement('div');
+      main.className = 'preorder-item-main';
+      var name = document.createElement('span');
+      name.className = 'preorder-item-name';
+      name.textContent = it.name;
+      main.appendChild(name);
+      if (it.variant) {
+        var variant = document.createElement('span');
+        variant.className = 'preorder-item-variant';
+        variant.textContent = it.variant;
+        main.appendChild(variant);
+      }
+      var side = document.createElement('div');
+      side.className = 'preorder-item-side';
+      var qty = document.createElement('span');
+      qty.className = 'preorder-item-qty';
+      qty.textContent = '×' + it.qty + '（' + fmtYen(it.price) + '）';
+      var sub = document.createElement('span');
+      sub.className = 'preorder-item-sub';
+      sub.textContent = fmtYen(it.price * it.qty);
+      side.appendChild(qty);
+      side.appendChild(sub);
+      row.appendChild(main);
+      row.appendChild(side);
+      el.preorderItems.appendChild(row);
+    });
+    el.preorderTotal.textContent = fmtYen(order.total);
+    el.preorderPrevBtn.disabled = runtime.preorderIndex <= 0;
+    el.preorderNextBtn.disabled = runtime.preorderIndex >= list.length - 1;
+  }
+
+  function refreshPreorderData() {
+    if (!HAS_API) return Promise.resolve();
+    return api('/api/state').then(function (data) {
+      runtime.serverOk = true;
+      mergeServerSales(data && data.sales ? data.sales : []);
+      mergeServerPreorders(data && data.preorders ? data.preorders : []);
+      mergeServerSoldOut(data && data.soldOut ? data.soldOut : []);
+      if (data && data.sheetUrl) applySheetUrl(data.sheetUrl);
+      saveState();
+      renderSelectionUI();
+      renderPreorderView();
+      updateSyncUI();
+    }).catch(function () {
+      runtime.serverOk = false;
+      updateSyncUI();
+    });
+  }
+
+  function openPreorderView() {
+    runtime.preorderViewOpen = true;
+    runtime.preorderIndex = 0;
+    el.preorderView.hidden = false;
+    renderPreorderView();
+    refreshPreorderData();
+  }
+
+  function closePreorderView() {
+    runtime.preorderViewOpen = false;
+    el.preorderView.hidden = true;
+  }
+
   // ---------- confirm dialog ----------
   function openConfirm(opts) {
     runtime.confirmAction = opts.onYes || null;
@@ -741,20 +1189,104 @@
 
   function chooseOperator(name) {
     if (OPERATORS.indexOf(name) < 0) return;
-    var switching = !!runtime.operator;
+    var wasPrefill = runtime.mode === 'prefill';
+    var switching = !!runtime.operator && !wasPrefill;
+    if (wasPrefill) {
+      state.cart = {};
+      runtime.pendingPreorder = null;
+    }
+    runtime.mode = 'sale';
+    runtime.soldoutMode = false;
     runtime.operator = name;
     state.lastOperator = name;
     el.operatorScreen.hidden = true;
-    el.operatorName.textContent = name;
+    updateModeUI();
     saveState();
     updateSyncUI();
     syncAll();
     if (switching) toast('記入者を「' + name + '」に変更しました');
+    else if (wasPrefill) toast('記入者を「' + name + '」に切り替えました');
+  }
+
+  function updateModeUI() {
+    var prefill = runtime.mode === 'prefill';
+    var soldout = !!runtime.soldoutMode && !prefill;
+    el.cancelBtn.hidden = prefill;
+    el.soldoutBtn.hidden = prefill;
+    el.prefillBanner.hidden = !prefill;
+    el.soldoutBanner.hidden = !soldout;
+    el.checkoutLabel.textContent = prefill ? '記入完了' : '会計';
+    el.checkoutBtn.setAttribute('aria-label', prefill ? '記入内容を確認する' : '会計画面を開く');
+    el.soldoutBtn.textContent = soldout ? '完了' : '売り切れ';
+    el.soldoutBtn.classList.toggle('active', soldout);
+    el.operatorName.textContent = prefill ? '先行記入' : (runtime.operator || '未選択');
+    document.body.classList.toggle('soldout-mode', soldout);
+    renderSelectionUI();
+  }
+
+  function beginPrefill() {
+    state.cart = {};
+    runtime.pendingPreorder = null;
+    runtime.mode = 'prefill';
+    runtime.operator = '購入者';
+    runtime.soldoutMode = false;
+    saveState();
+    el.operatorScreen.hidden = true;
+    setPage(0, { animate: false });
+    updateModeUI();
+    updateSyncUI();
+    syncAll();
+    toast('購入者先行記入モード：商品を選んでください');
+  }
+
+  function requestStartPrefill() {
+    var sum = cartSummary();
+    if (sum.count > 0) {
+      openConfirm({
+        title: '購入者先行記入を開始しますか？',
+        desc: '現在の選択（' + sum.count + '点）はクリアされます。',
+        yesLabel: '開始',
+        noLabel: 'キャンセル',
+        onYes: beginPrefill
+      });
+    } else {
+      beginPrefill();
+    }
+  }
+
+  function endPrefill() {
+    if (runtime.checkoutOpen) closeCheckout();
+    runtime.mode = null;
+    runtime.operator = null;
+    runtime.soldoutMode = false;
+    state.cart = {};
+    runtime.pendingPreorder = null;
+    saveState();
+    updateModeUI();
+    setPage(0, { animate: false });
+    el.operatorScreen.hidden = false;
+    openOperatorScreen(false);
+    updateSyncUI();
+  }
+
+  function askEndPrefill() {
+    var sum = cartSummary();
+    if (sum.count > 0) {
+      openConfirm({
+        title: '先行記入モードを終了しますか？',
+        desc: '入力中の内容（' + sum.count + '点）は破棄されます。',
+        yesLabel: '終了',
+        noLabel: '続ける',
+        onYes: endPrefill
+      });
+    } else {
+      endPrefill();
+    }
   }
 
   // ---------- api / sync ----------
   function pendingCount() {
-    return state.outboxCreates.length + state.outboxCancels.length;
+    return state.outboxCreates.length + state.outboxCancels.length + state.outboxSoldOut.length;
   }
 
   function api(path, opts) {
@@ -810,6 +1342,7 @@
       runtime.syncing = false;
       updateSyncUI();
       if (runtime.cancelOpen) renderCancelList();
+      if (runtime.preorderViewOpen) renderPreorderView();
       if (runtime.syncAgain) {
         runtime.syncAgain = false;
         setTimeout(syncAll, 60);
@@ -856,11 +1389,35 @@
 
     chain = chain.then(function () {
       if (failed) return;
+      var soldouts = state.outboxSoldOut.slice();
+      var schain = Promise.resolve();
+      soldouts.forEach(function (t) {
+        schain = schain.then(function () {
+          if (failed) return;
+          if (!state.outboxSoldOut.some(function (x) { return x.pid === t.pid && x.soldOut === t.soldOut; })) return;
+          return api('/api/soldout', { method: 'POST', body: { pid: t.pid, name: t.name || '', soldOut: t.soldOut } }).then(function () {
+            runtime.serverOk = true;
+            state.outboxSoldOut = state.outboxSoldOut.filter(function (x) { return !(x.pid === t.pid && x.soldOut === t.soldOut); });
+            saveState();
+          }).catch(function () {
+            failed = true;
+            runtime.serverOk = false;
+          });
+        });
+      });
+      return schain;
+    });
+
+    chain = chain.then(function () {
+      if (failed) return;
       return api('/api/state').then(function (data) {
         runtime.serverOk = true;
         mergeServerSales(data && data.sales ? data.sales : []);
+        mergeServerPreorders(data && data.preorders ? data.preorders : []);
+        mergeServerSoldOut(data && data.soldOut ? data.soldOut : []);
         if (data && data.sheetUrl) applySheetUrl(data.sheetUrl);
         saveState();
+        renderSelectionUI();
       }).catch(function () {
         failed = true;
         runtime.serverOk = false;
@@ -944,6 +1501,11 @@
     el.operatorBackBtn.addEventListener('click', function () {
       if (runtime.operator) el.operatorScreen.hidden = true;
     });
+    el.prefillBtn.addEventListener('click', requestStartPrefill);
+    el.previewPreBtn.addEventListener('click', openPreorderView);
+    el.prefillExitBtn.addEventListener('click', askEndPrefill);
+    el.soldoutBtn.addEventListener('click', toggleSoldoutMode);
+    el.soldoutDoneBtn.addEventListener('click', toggleSoldoutMode);
 
     document.querySelectorAll('.page-tab').forEach(function (tab) {
       tab.addEventListener('click', function () { setPage(Number(tab.dataset.page)); });
@@ -952,6 +1514,11 @@
     // 商品タイルとステッパー
     el.pager.addEventListener('click', function (e) {
       if (Date.now() < runtime.suppressClickUntil) return;
+      var tile = e.target.closest ? e.target.closest('.tile') : null;
+      if (tile && runtime.soldoutMode) {
+        toggleSoldOut(tile.dataset.pid);
+        return;
+      }
       var step = e.target.closest ? e.target.closest('.step-btn') : null;
       if (step) {
         e.stopPropagation();
@@ -959,7 +1526,6 @@
         if (stile) changeQty(stile.dataset.pid, step.dataset.act === 'inc' ? 1 : -1);
         return;
       }
-      var tile = e.target.closest ? e.target.closest('.tile') : null;
       if (tile) selectTile(tile.dataset.pid);
     });
     el.pager.addEventListener('keydown', function (e) {
@@ -967,7 +1533,8 @@
       var tile = e.target.classList && e.target.classList.contains('tile') ? e.target : null;
       if (!tile) return;
       e.preventDefault();
-      selectTile(tile.dataset.pid);
+      if (runtime.soldoutMode) toggleSoldOut(tile.dataset.pid);
+      else selectTile(tile.dataset.pid);
     });
 
     el.clearCartBtn.addEventListener('click', function () {
@@ -984,16 +1551,56 @@
 
     el.checkoutBtn.addEventListener('click', openCheckout);
     el.checkoutClose.addEventListener('click', closeCheckout);
-    el.nextSaleBtn.addEventListener('click', closeCheckout);
+    el.nextSaleBtn.addEventListener('click', function () {
+      if (runtime.mode === 'prefill') {
+        closeCheckout();
+        endPrefill();
+      } else {
+        closeCheckout();
+      }
+    });
 
     el.cartItems.addEventListener('click', function (e) {
       var btn = e.target.closest ? e.target.closest('.qty-btn') : null;
       if (!btn) return;
       var row = btn.closest('.cart-row');
       if (!row) return;
-      changeQty(row.dataset.pid, btn.dataset.act === 'inc' ? 1 : -1);
+      var key = row.dataset.key || row.dataset.pid;
+      changeLineQty(key, btn.dataset.act === 'inc' ? 1 : -1);
     });
-    el.confirmBtn.addEventListener('click', confirmSale);
+    el.confirmBtn.addEventListener('click', function () {
+      if (runtime.mode === 'prefill') confirmPreorder();
+      else confirmSale();
+    });
+
+    // Tシャツのサイズ選択
+    el.sizeRows.addEventListener('click', function (e) {
+      var btn = e.target.closest ? e.target.closest('.size-step') : null;
+      if (!btn || !runtime.sizePid) return;
+      var size = btn.dataset.size;
+      changeLineQty(lineKey(runtime.sizePid, size), btn.dataset.act === 'inc' ? 1 : -1);
+    });
+    el.sizeClose.addEventListener('click', closeSizeSheet);
+    el.sizeDone.addEventListener('click', closeSizeSheet);
+
+    // 購入者一覧（袋詰め用）
+    el.preorderCloseBtn.addEventListener('click', closePreorderView);
+    el.preorderRefreshBtn.addEventListener('click', function () {
+      toast('更新しています…');
+      refreshPreorderData();
+    });
+    el.preorderPrevBtn.addEventListener('click', function () {
+      if (runtime.preorderIndex > 0) {
+        runtime.preorderIndex--;
+        renderPreorderView();
+      }
+    });
+    el.preorderNextBtn.addEventListener('click', function () {
+      if (runtime.preorderIndex < state.preorders.length - 1) {
+        runtime.preorderIndex++;
+        renderPreorderView();
+      }
+    });
 
     el.cancelBtn.addEventListener('click', openCancel);
     el.cancelClose.addEventListener('click', closeCancel);
@@ -1012,7 +1619,9 @@
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
         if (!el.confirmBackdrop.hidden) { closeConfirm(); return; }
+        if (!el.sizeSheet.hidden) { closeSizeSheet(); return; }
         if (!el.checkoutSheet.hidden) { closeCheckout(); return; }
+        if (!el.preorderView.hidden) { closePreorderView(); return; }
         if (!el.cancelSheet.hidden) { closeCancel(); return; }
         if (!el.operatorScreen.hidden && runtime.operator) { el.operatorScreen.hidden = true; }
       }
@@ -1028,7 +1637,7 @@
     });
 
     setInterval(function () {
-      if (document.visibilityState === 'visible' && HAS_API && (pendingCount() > 0 || runtime.cancelOpen)) {
+      if (document.visibilityState === 'visible' && HAS_API && (pendingCount() > 0 || runtime.cancelOpen || runtime.preorderViewOpen)) {
         syncAll();
       }
     }, 15000);
@@ -1044,6 +1653,7 @@
     setPage(runtime.page, { animate: false });
     el.operatorName.textContent = '未選択';
     openOperatorScreen(false);
+    updateModeUI();
     updateSyncUI();
     syncAll();
 
