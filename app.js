@@ -39,6 +39,8 @@
   var PRODUCT_MAP = {};
   var PRODUCT_ORDER = {};
   PRODUCTS.forEach(function (p, i) { PRODUCT_MAP[p.id] = p; PRODUCT_ORDER[p.id] = i; });
+  var MITSUKI_STICKER_IDS = ['cut-mitsuki-a', 'cut-mitsuki-b', 'cut-mitsuki-c'];
+  var CHEKI_MAX_QTY = 10;
 
   var CONFIG = window.KUJI_CONFIG || {};
   var API_BASE = String(CONFIG.base || '').replace(/\/+$/, '');
@@ -63,6 +65,7 @@
     preorderSubmitting: false,
     preorderViewOpen: false,
     preorderIndex: 0,
+    preorderBusy: false,
     confirmLock: false,
     suppressClickUntil: 0,
     confirmAction: null,
@@ -175,6 +178,7 @@
       'sizeSheet', 'sizeTitle', 'sizeSub', 'sizeClose', 'sizeRows', 'sizeTotal', 'sizeDone',
       'preorderView', 'preorderCount', 'preorderRefreshBtn', 'preorderCloseBtn', 'preorderEmpty', 'preorderBody',
       'preorderNumber', 'preorderPos', 'preorderTime', 'preorderItems', 'preorderTotal', 'preorderPrevBtn', 'preorderNextBtn',
+      'preorderStatus', 'preorderHandedAt', 'preorderCompleteBtn', 'preorderUndoBtn', 'preorderChangeList',
       'cancelSheet', 'cancelSub', 'cancelClose', 'refreshBtn', 'cancelSyncText', 'sheetLink', 'xlsxLink', 'cancelList',
       'confirmBackdrop', 'confirmTitle', 'confirmDesc', 'confirmNo', 'confirmYes', 'toast'
     ].forEach(function (id) { el[id] = $(id); });
@@ -303,6 +307,19 @@
   function isSoldOut(pid) {
     return state.soldOut.some(function (x) { return x && x.pid === pid; });
   }
+  function limitBlockMessage(pid, delta) {
+    if (!(delta > 0)) return '';
+    if (pid === 'cheki') {
+      if ((state.cart.cheki || 0) + delta > CHEKI_MAX_QTY) return '直筆サイン入りチェキは10枚までです';
+      return '';
+    }
+    if (MITSUKI_STICKER_IDS.indexOf(pid) >= 0) {
+      var total = 0;
+      MITSUKI_STICKER_IDS.forEach(function (id) { total += (state.cart[id] || 0); });
+      if (total + delta > 1) return '間牙みつきステッカーは合計1点までです';
+    }
+    return '';
+  }
   function productQty(pid) {
     var p = PRODUCT_MAP[pid];
     if (!p) return 0;
@@ -391,6 +408,11 @@
     }
     var cur = state.cart[pid] || 0;
     if (cur === 0) {
+      var blocked = limitBlockMessage(pid, 1);
+      if (blocked) {
+        toast(blocked);
+        return;
+      }
       state.cart[pid] = 1;
       runtime.pendingPreorder = null;
       saveState();
@@ -412,6 +434,13 @@
     if (isSoldOut(info.pid)) {
       toast('「' + info.p.name + '」は売り切れです');
       return;
+    }
+    if (!info.size) {
+      var blocked = limitBlockMessage(info.pid, delta);
+      if (blocked) {
+        toast(blocked);
+        return;
+      }
     }
     var next = (state.cart[key] || 0) + delta;
     if (next <= 0) delete state.cart[key];
@@ -1100,6 +1129,32 @@
       el.preorderItems.appendChild(row);
     });
     el.preorderTotal.textContent = fmtYen(order.total);
+    var done = !!order.handedOver;
+    el.preorderStatus.textContent = done ? '手渡し完了' : '未渡し';
+    el.preorderStatus.classList.toggle('done', done);
+    el.preorderHandedAt.textContent = done
+      ? ((order.handedOverAt ? fmtShort(order.handedOverAt) : '') + (order.handedOverBy ? ' ・ ' + order.handedOverBy : ''))
+      : '';
+    el.preorderCompleteBtn.disabled = done || runtime.preorderBusy;
+    el.preorderUndoBtn.disabled = !done || runtime.preorderBusy;
+
+    el.preorderChangeList.replaceChildren();
+    changeOptions(order.total).forEach(function (opt) {
+      var item = document.createElement('span');
+      item.className = 'preorder-change-item';
+      var pay = document.createElement('b');
+      pay.textContent = fmtYen(opt.pay);
+      var arrow = document.createElement('span');
+      arrow.textContent = '→';
+      var chg = document.createElement('span');
+      chg.className = 'chg' + (opt.exact ? ' exact' : '');
+      chg.textContent = opt.exact ? 'ちょうど' : 'お釣り ' + fmtYen(opt.change);
+      item.appendChild(pay);
+      item.appendChild(arrow);
+      item.appendChild(chg);
+      el.preorderChangeList.appendChild(item);
+    });
+
     el.preorderPrevBtn.disabled = runtime.preorderIndex <= 0;
     el.preorderNextBtn.disabled = runtime.preorderIndex >= list.length - 1;
   }
@@ -1133,6 +1188,86 @@
   function closePreorderView() {
     runtime.preorderViewOpen = false;
     el.preorderView.hidden = true;
+  }
+
+  function currentPreorder() {
+    var list = state.preorders.slice().sort(function (a, b) { return Number(a.number) - Number(b.number); });
+    return list[runtime.preorderIndex] || null;
+  }
+
+  function completePreorder(order) {
+    if (!order || runtime.preorderBusy) return;
+    if (!HAS_API) {
+      toast('通信できないため手渡し完了にできません');
+      return;
+    }
+    runtime.preorderBusy = true;
+    renderPreorderView();
+    api('/api/preorder/complete', { method: 'POST', body: { id: order.id, by: runtime.operator || 'unknown' } }).then(function (res) {
+      runtime.preorderBusy = false;
+      var updated = res && res.order;
+      if (updated) {
+        state.preorders = state.preorders.map(function (o) { return o.id === updated.id ? updated : o; });
+      }
+      var sale = res && res.sale;
+      if (sale && isSaleLike(sale)) {
+        state.sales = [sale].concat(state.sales.filter(function (s) { return s.id !== sale.id; }));
+      }
+      saveState();
+      renderSelectionUI();
+      renderPreorderView();
+      if (runtime.cancelOpen) renderCancelList();
+      updateSyncUI();
+      toast('手渡し完了にしました（会計に記録しました）');
+      syncAll();
+    }).catch(function () {
+      runtime.preorderBusy = false;
+      renderPreorderView();
+      toast('手渡し完了にできませんでした。通信を確認してください');
+    });
+  }
+
+  function undoPreorderHandover(order) {
+    if (!order || runtime.preorderBusy) return;
+    if (!HAS_API) {
+      toast('通信できないため取り消せません');
+      return;
+    }
+    runtime.preorderBusy = true;
+    renderPreorderView();
+    api('/api/preorder/undo', { method: 'POST', body: { id: order.id } }).then(function (res) {
+      runtime.preorderBusy = false;
+      var updated = res && res.order;
+      if (updated) {
+        state.preorders = state.preorders.map(function (o) { return o.id === updated.id ? updated : o; });
+      }
+      var removed = res && res.removedSaleId;
+      if (removed) {
+        state.sales = state.sales.filter(function (s) { return s.id !== removed; });
+      }
+      saveState();
+      renderSelectionUI();
+      renderPreorderView();
+      if (runtime.cancelOpen) renderCancelList();
+      updateSyncUI();
+      toast('手渡し完了を取り消しました');
+      syncAll();
+    }).catch(function () {
+      runtime.preorderBusy = false;
+      renderPreorderView();
+      toast('取り消しできませんでした。通信を確認してください');
+    });
+  }
+
+  function askUndoPreorder(order) {
+    if (!order) return;
+    openConfirm({
+      title: '手渡し完了を取り消しますか？',
+      desc: '「' + order.number + '番」の手渡し完了を取り消し、会計に記録した内容を元に戻します。',
+      yesLabel: '取り消す',
+      noLabel: 'キャンセル',
+      onYes: function () { undoPreorderHandover(order); }
+    });
   }
 
   // ---------- confirm dialog ----------
@@ -1600,6 +1735,12 @@
         runtime.preorderIndex++;
         renderPreorderView();
       }
+    });
+    el.preorderCompleteBtn.addEventListener('click', function () {
+      completePreorder(currentPreorder());
+    });
+    el.preorderUndoBtn.addEventListener('click', function () {
+      askUndoPreorder(currentPreorder());
     });
 
     el.cancelBtn.addEventListener('click', openCancel);

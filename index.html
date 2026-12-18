@@ -201,6 +201,18 @@
           <span>合計</span>
           <strong id="preorderTotal">¥0</strong>
         </div>
+        <div class="preorder-status-row">
+          <span id="preorderStatus" class="preorder-status">未渡し</span>
+          <span id="preorderHandedAt" class="preorder-handed-at"></span>
+        </div>
+        <div class="preorder-handover-actions">
+          <button id="preorderCompleteBtn" class="btn btn-accent preorder-action-btn" type="button">手渡し完了</button>
+          <button id="preorderUndoBtn" class="btn btn-outline preorder-action-btn" type="button">取り消し</button>
+        </div>
+        <div class="preorder-change">
+          <div class="preorder-change-title">渡すお釣り（お預かり金額別）</div>
+          <div id="preorderChangeList" class="preorder-change-list"></div>
+        </div>
       </div>
       <footer class="preorder-nav">
         <button id="preorderPrevBtn" class="btn btn-outline preorder-nav-btn" type="button">← 前へ</button>
