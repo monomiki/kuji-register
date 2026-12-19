@@ -314,9 +314,7 @@
       return '';
     }
     if (MITSUKI_STICKER_IDS.indexOf(pid) >= 0) {
-      var total = 0;
-      MITSUKI_STICKER_IDS.forEach(function (id) { total += (state.cart[id] || 0); });
-      if (total + delta > 1) return '間牙みつきステッカーは合計1点までです';
+      if ((state.cart[pid] || 0) + delta > 1) return '間牙みつきステッカーはそれぞれ1点までです';
     }
     return '';
   }
